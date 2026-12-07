@@ -1,0 +1,430 @@
+/**
+ * 实时（流式）摩尔斯解码内核。
+ *
+ * 与批量 Decoder.ets 的区别：滤波器、包络、门限全部带状态，逐块喂 16 kHz 音频，
+ * "边听边出字"。批量版会把整段重算两趟，做实时时既浪费 CPU，也给不出稳定的中间结果。
+ *
+ * 结构是"先测时序、后回溯判字"：
+ *   1. 每 2 ms 一帧：6 路带通滤波器组（400–1100 Hz，覆盖常见 350–1000 Hz 载频，
+ *      不需要先猜载频）→ 整流包络取各路的峰值 → 2 s 环形窗求噪声底/峰值
+ *      （门限 = max(3×floor, 0.22×peak90)，迟滞 0.56）→ 施密特起落沿
+ *   2. 记录所有标记的 "时长 + 前导间隔"（不逐段立刻定性）
+ *   3. 每次有新标记就整段重算文本：用当前单位时长把标记聚成 点/划，按 2u/5u 断字断词
+ *
+ * 为什么用滤波器组而不是只测一个载频：测载频要等听见一段音才准，头一两个字母
+ * 会带着错误的滤波器系数解，开头字母就被判错；而"听错一次"还能靠重算纠正，
+ * "滤波器选错"是解不出来的。6 路并联的代价只有每样本 6 次二阶滤波。
+ */
+import { codeToChar, codeToPrefixChar } from './Morse';
+
+class Mark {
+  dur: number = 0;    // 标记时长（毫秒）
+  gap: number = 0;    // 与上一标记之间的静音（毫秒）
+
+  constructor(dur: number, gap: number) {
+    this.dur = dur;
+    this.gap = gap;
+  }
+}
+
+export class StreamStats {
+  wpm: number = 0;
+  unitMs: number = 60;
+  toneHz: number = 750;
+  level: number = 0;      // 0..1，给电平条用
+  marks: number = 0;
+  pattern: string = '';
+  char: string = '?';
+}
+
+export class StreamDecoder {
+  readonly sr: number;
+  private frameLen: number;
+  private frameMs: number = 2;
+
+  // 滤波器组（并联，取包络峰值最大的一路）
+  private readonly fc: number[] = [400, 500, 650, 800, 950, 1100];
+  private fb0: number[] = [];
+  private fb1: number[] = [];
+  private fb2: number[] = [];
+  private fa1: number[] = [];
+  private fa2: number[] = [];
+  private fx1: number[] = [];
+  private fx2: number[] = [];
+  private fy1: number[] = [];
+  private fy2: number[] = [];
+  private fenv: number[] = [];
+  private envA: number = 0;
+  private bestBand: number = 2;
+
+  // 帧内统计
+  private inFrame: number = 0;
+  private framePeak: number = 0;
+  private frameIdx: number = 0;
+
+  // 环形窗口
+  private ring: Float32Array;
+  private ringPos: number = 0;
+  private ringFill: number = 0;
+  private hiThr: number = 1e9;
+  private loThr: number = 1e9;
+  private peak90: number = 0;
+  private floorVal: number = 0;
+  private sinceThrUpdate: number = 0;
+
+  // 起落沿
+  private on: boolean = false;
+  private markStartFrame: number = 0;
+  private lastMarkEndFrame: number = -1;
+  private pendingGap: number = 0;
+
+  // 时序记录与结果
+  private marks: Mark[] = [];
+  private recentDurs: number[] = [];
+  private unit: number = 60;
+  private text: string = '';
+  private tailStage: number = 0;      // 0 未断字、1 已断字、2 已断词
+  private curPattern: string = '';
+  private toneHz: number = 750;
+
+  constructor(sr: number) {
+    this.sr = sr;
+    this.frameLen = Math.max(1, Math.floor(sr * this.frameMs / 1000));
+    this.ring = new Float32Array(Math.max(64, Math.floor(2000 / this.frameMs)));
+    this.envA = 1 - Math.exp(-1 / (sr * 0.004));
+    this.buildBank();
+  }
+
+  // ---------------------------------------------------------------- 滤波器组
+  private buildBank(): void {
+    for (let k = 0; k < this.fc.length; k++) {
+      const f0: number = this.fc[k];
+      const q: number = Math.max(f0 / 240, 0.5);
+      const w0: number = 2 * Math.PI * f0 / this.sr;
+      const alpha: number = Math.sin(w0) / (2 * q);
+      const cw: number = Math.cos(w0);
+      const b0: number = alpha, b2: number = -alpha;
+      const a0: number = 1 + alpha, a1: number = -2 * cw, a2: number = 1 - alpha;
+      this.fb0.push(b0 / a0);
+      this.fb1.push(0);
+      this.fb2.push(b2 / a0);
+      this.fa1.push(a1 / a0);
+      this.fa2.push(a2 / a0);
+      this.fx1.push(0);
+      this.fx2.push(0);
+      this.fy1.push(0);
+      this.fy2.push(0);
+      this.fenv.push(0);
+    }
+  }
+
+  // ---------------------------------------------------------------- 对外接口
+  reset(): void {
+    for (let k = 0; k < this.fc.length; k++) {
+      this.fx1[k] = 0; this.fx2[k] = 0; this.fy1[k] = 0; this.fy2[k] = 0;
+      this.fenv[k] = 0;
+    }
+    this.inFrame = 0; this.framePeak = 0; this.frameIdx = 0;
+    this.ringFill = 0; this.ringPos = 0;
+    this.hiThr = 1e9; this.loThr = 1e9; this.peak90 = 0; this.floorVal = 0;
+    this.sinceThrUpdate = 0;
+    this.on = false;
+    this.markStartFrame = 0;
+    this.lastMarkEndFrame = -1;
+    this.pendingGap = 0;
+    this.marks = [];
+    this.recentDurs = [];
+    this.unit = 60;
+    this.text = '';
+    this.tailStage = 0;
+    this.curPattern = '';
+    this.toneHz = 750;
+  }
+
+  /** 喂一块 16 kHz 单声道音频，返回当前完整文本（可能包含对前面字母的纠正） */
+  push(samples: Float32Array): string {
+    for (let i = 0; i < samples.length; i++) {
+      this.pushSample(samples[i]);
+    }
+    return this.text;
+  }
+
+  /** 停止时把没断开的最后一节交出来 */
+  flush(): string {
+    if (this.marks.length > 0) {
+      this.rebuild(1e7);
+    }
+    return this.text;
+  }
+
+  getText(): string {
+    return this.text;
+  }
+
+  stats(): StreamStats {
+    const s: StreamStats = new StreamStats();
+    s.wpm = 1200 / this.unit;
+    s.unitMs = this.unit;
+    s.toneHz = this.toneHz;
+    let lvl: number = 0;
+    for (let k = 0; k < this.fenv.length; k++) {
+      if (this.fenv[k] > lvl) {
+        lvl = this.fenv[k];
+      }
+    }
+    s.level = Math.min(1, lvl / 0.8);
+    s.marks = this.recentDurs.length;
+    s.pattern = this.curPattern;
+    s.char = codeToPrefixChar(this.curPattern);
+    return s;
+  }
+
+  /** 调试用：每个标记的 "时长|前导间隔" */
+  trace(): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < this.marks.length && i < 60; i++) {
+      out.push(`${this.marks[i].dur.toFixed(0)}|${this.marks[i].gap.toFixed(0)}`);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- 采样与帧
+  private pushSample(v: number): void {
+    let peak: number = 0;
+    let best: number = this.bestBand;
+    for (let k = 0; k < this.fc.length; k++) {
+      const y: number = this.fb0[k] * v + this.fb1[k] * this.fx1[k] + this.fb2[k] * this.fx2[k]
+        - this.fa1[k] * this.fy1[k] - this.fa2[k] * this.fy2[k];
+      this.fx2[k] = this.fx1[k]; this.fx1[k] = v;
+      this.fy2[k] = this.fy1[k]; this.fy1[k] = y;
+      let a: number = y;
+      if (a < 0) {
+        a = -a;
+      }
+      this.fenv[k] += this.envA * (a - this.fenv[k]);
+      if (this.fenv[k] > peak) {
+        peak = this.fenv[k];
+        best = k;
+      }
+    }
+    if (peak > this.framePeak) {
+      this.framePeak = peak;
+      this.bestBand = best;
+      this.toneHz = this.fc[best];
+    }
+
+    this.inFrame++;
+    if (this.inFrame >= this.frameLen) {
+      this.closeFrame();
+      this.inFrame = 0;
+      this.framePeak = 0;
+    }
+  }
+
+  private closeFrame(): void {
+    const val: number = this.framePeak;
+    this.ring[this.ringPos] = val;
+    this.ringPos = (this.ringPos + 1) % this.ring.length;
+    if (this.ringFill < this.ring.length) {
+      this.ringFill++;
+    }
+    this.frameIdx++;
+
+    this.sinceThrUpdate++;
+    if (this.sinceThrUpdate >= 25) {
+      this.updateThresholds();
+      this.sinceThrUpdate = 0;
+    }
+
+    if (this.hiThr >= 1e8) {
+      return;
+    }
+
+    if (!this.on) {
+      if (val > this.hiThr) {
+        this.on = true;
+        this.markStartFrame = this.frameIdx;
+        this.pendingGap = this.lastMarkEndFrame >= 0
+          ? (this.markStartFrame - this.lastMarkEndFrame) * this.frameMs : 0;
+        this.tailStage = 0;
+      } else {
+        this.checkTail();
+      }
+      return;
+    }
+
+    if (val < this.loThr) {
+      this.on = false;
+      this.endMark();
+    }
+  }
+
+  /** 门限：窗口随码速放大，避免低码速长划把噪声底抬到信号上 */
+  private updateThresholds(): void {
+    if (this.ringFill < 40) {
+      this.hiThr = 1e9;       // 太短的窗口估不出噪声底
+      this.loThr = 1e9;
+      return;
+    }
+    const winFrames: number = Math.min(this.ringFill,
+      Math.max(300, Math.floor(8 * this.unit / this.frameMs)));
+    const tmp: number[] = [];
+    const start: number = this.ringFill - winFrames;
+    for (let i = 0; i < winFrames; i++) {
+      const idx: number = (this.ringPos - this.ringFill + start + i + this.ring.length * 2) % this.ring.length;
+      tmp.push(this.ring[idx]);
+    }
+    tmp.sort((a: number, b: number): number => a - b);
+    const n: number = tmp.length;
+    this.floorVal = tmp[Math.min(Math.floor(n * 0.10), n - 1)];
+    this.peak90 = tmp[Math.min(Math.floor(n * 0.90), n - 1)];
+
+    const absFloor: number = Math.max(this.floorVal * 3, 1e-4);
+    const relFloor: number = this.peak90 * 0.22;
+    // 对比度门限：窗口里只有噪声时 peak/floor 很低，此时任何起伏都不该算码元，
+    // 否则一段底噪会被判成一个超长"划"，把前几个字母整段吞掉
+    const contrast: number = this.peak90 / Math.max(this.floorVal, 1e-9);
+    // 开头 300 ms 只做噪声标定：采集刚开时往往只有底噪，门限没立起来就判会出错
+    if (contrast < 2.5 || this.frameIdx < 150) {
+      this.hiThr = 1e9;
+      this.loThr = 1e9;
+      return;
+    }
+    this.hiThr = Math.max(absFloor, relFloor);
+    this.loThr = this.hiThr * 0.56;
+  }
+
+  private endMark(): void {
+    const durMs: number = (this.frameIdx - this.markStartFrame) * this.frameMs;
+    this.lastMarkEndFrame = this.frameIdx;
+
+    if (durMs < 4 || durMs > 1200) {
+      return;   // 噪声短刺或持续噪声，丢掉
+    }
+    this.marks.push(new Mark(durMs, this.pendingGap));
+    if (this.marks.length > 3000) {
+      this.marks.shift();
+    }
+    this.recentDurs.push(durMs);
+    if (this.recentDurs.length > 32) {
+      this.recentDurs.shift();
+    }
+    this.recomputeUnit();
+    this.rebuild(0);
+  }
+
+  /** 用最近标记的"短/长两簇"估单位：u = (长簇 - 短簇) / 2，δ 自动消掉 */
+  private recomputeUnit(): void {
+    const d: number[] = this.recentDurs;
+    if (d.length === 0) {
+      return;
+    }
+    if (d.length < 4) {
+      let mn: number = d[0];
+      for (let i = 1; i < d.length; i++) {
+        if (d[i] < mn) {
+          mn = d[i];
+        }
+      }
+      this.unit = Math.max(12, Math.min(300, mn));
+      return;
+    }
+    let dMin: number = d[0];
+    let dMax: number = d[0];
+    for (let i = 1; i < d.length; i++) {
+      if (d[i] < dMin) {
+        dMin = d[i];
+      }
+      if (d[i] > dMax) {
+        dMax = d[i];
+      }
+    }
+    if (dMin <= 0 || dMax <= 0) {
+      return;
+    }
+    let c1: number = Math.log(dMin);
+    let c2: number = Math.log(dMax);
+    for (let it = 0; it < 10; it++) {
+      let n1: number = 0, sm1: number = 0, n2: number = 0, sm2: number = 0;
+      for (let i = 0; i < d.length; i++) {
+        const l: number = Math.log(d[i]);
+        if (Math.abs(l - c1) <= Math.abs(l - c2)) {
+          sm1 += l; n1++;
+        } else {
+          sm2 += l; n2++;
+        }
+      }
+      if (n1 === 0 || n2 === 0) {
+        break;
+      }
+      c1 = sm1 / n1;
+      c2 = sm2 / n2;
+    }
+    const small: number = Math.exp(Math.min(c1, c2));
+    const large: number = Math.exp(Math.max(c1, c2));
+    const ratio: number = large / small;
+    this.unit = ratio >= 1.8 && ratio <= 5
+      ? Math.max(12, Math.min(300, (large - small) / 2))
+      : Math.max(12, Math.min(300, small));
+  }
+
+  /** 静音增长到 2u 断字、5u 断词时重算一次（只在跨门限时算，不逐帧算） */
+  private checkTail(): void {
+    if (this.lastMarkEndFrame < 0 || this.marks.length === 0) {
+      return;
+    }
+    const silenceMs: number = (this.frameIdx - this.lastMarkEndFrame) * this.frameMs;
+    const stage: number = silenceMs >= 5 * this.unit ? 2
+      : (silenceMs >= 2 * this.unit ? 1 : 0);
+    if (stage !== this.tailStage) {
+      this.tailStage = stage;
+      this.rebuild(silenceMs);
+    }
+  }
+
+  /** 用当前单位时长，把全部标记重新聚成文本 */
+  private rebuild(trailingSilence: number): void {
+    const u: number = this.unit;
+    let out: string = '';
+    let pat: string = '';
+    let elem: number = -1;
+
+    for (let i = 0; i < this.marks.length; i++) {
+      const m: Mark = this.marks[i];
+      if (elem < 0) {
+        elem = m.dur;
+        continue;
+      }
+      const gap: number = m.gap;
+      if (gap < 0.55 * u) {
+        // 断点：强噪声/衰落把一个划打断了，合并回同一码元
+        elem += gap + m.dur;
+        continue;
+      }
+      pat += elem < 2 * u ? '.' : '-';
+      if (gap > 5 * u) {
+        out += codeToChar(pat);
+        out += ' ';
+        pat = '';
+      } else if (gap > 2 * u) {
+        out += codeToChar(pat);
+        pat = '';
+      }
+      elem = m.dur;
+    }
+    if (elem >= 0) {
+      pat += elem < 2 * u ? '.' : '-';
+    }
+    this.curPattern = pat;
+
+    if (trailingSilence >= 2 * u && pat.length > 0) {
+      out += codeToChar(pat);
+      pat = '';
+      this.curPattern = '';
+      if (trailingSilence >= 5 * u) {
+        out += ' ';
+      }
+    }
+    this.text = out;
+  }
+}

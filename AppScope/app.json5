@@ -1,0 +1,23 @@
+{
+  "app": {
+    "bundleName": "com.han.morse",
+    "vendor": "han",
+    "versionCode": 1000014,
+    "versionName": "1.0.0",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+

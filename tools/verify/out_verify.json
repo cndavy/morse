@@ -1,0 +1,157 @@
+{
+  "expected": "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789",
+  "pass": 15,
+  "total": 15,
+  "rows": [
+    {
+      "case": "自产 12wpm/750Hz/48000",
+      "samples": 2781600,
+      "wavKB": "5433",
+      "est_wpm": "12.0",
+      "est_tone": "750",
+      "unit_ms": "100.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "自产 20wpm/750Hz/48000",
+      "samples": 1669919,
+      "wavKB": "3262",
+      "est_wpm": "20.0",
+      "est_tone": "750",
+      "unit_ms": "60.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "自产 30wpm/450Hz/48000",
+      "samples": 1114079,
+      "wavKB": "2176",
+      "est_wpm": "30.0",
+      "est_tone": "450",
+      "unit_ms": "40.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "自产 20wpm/800Hz/8000",
+      "samples": 278319,
+      "wavKB": "544",
+      "est_wpm": "20.0",
+      "est_tone": "800",
+      "unit_ms": "60.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "agc_snr5_20wpm",
+      "samples": 1669919,
+      "wavKB": "3262",
+      "est_wpm": "20.0",
+      "est_tone": "600",
+      "unit_ms": "60.1",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "bandlimit_snr5_20wpm",
+      "samples": 1669919,
+      "wavKB": "3262",
+      "est_wpm": "20.0",
+      "est_tone": "750",
+      "unit_ms": "60.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "clean_12wpm_48k",
+      "samples": 2781600,
+      "wavKB": "5433",
+      "est_wpm": "12.0",
+      "est_tone": "750",
+      "unit_ms": "100.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "clean_20wpm_48k",
+      "samples": 1669919,
+      "wavKB": "3262",
+      "est_wpm": "20.0",
+      "est_tone": "750",
+      "unit_ms": "60.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "clean_20wpm_8k",
+      "samples": 278319,
+      "wavKB": "544",
+      "est_wpm": "20.0",
+      "est_tone": "800",
+      "unit_ms": "60.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "clean_30wpm_48k",
+      "samples": 1114079,
+      "wavKB": "2176",
+      "est_wpm": "30.0",
+      "est_tone": "450",
+      "unit_ms": "40.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "drift15_25wpm_48k",
+      "samples": 1433457,
+      "wavKB": "2800",
+      "est_wpm": "23.3",
+      "est_tone": "750",
+      "unit_ms": "51.6",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "jitter20_20wpm_48k",
+      "samples": 1694649,
+      "wavKB": "3310",
+      "est_wpm": "19.9",
+      "est_tone": "700",
+      "unit_ms": "60.4",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "snr0_20wpm_16k",
+      "samples": 556639,
+      "wavKB": "1087",
+      "est_wpm": "20.0",
+      "est_tone": "750",
+      "unit_ms": "60.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "snr10_20wpm_48k",
+      "samples": 1669919,
+      "wavKB": "3262",
+      "est_wpm": "20.0",
+      "est_tone": "750",
+      "unit_ms": "60.0",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    },
+    {
+      "case": "snr5_20wpm_48k",
+      "samples": 1669919,
+      "wavKB": "3262",
+      "est_wpm": "20.0",
+      "est_tone": "750",
+      "unit_ms": "60.1",
+      "cer": "0.0%",
+      "verdict": "PASS"
+    }
+  ]
+}

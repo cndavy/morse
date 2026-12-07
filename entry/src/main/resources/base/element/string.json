@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "摩尔斯电码编解码"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "摩尔斯电码：编码、发声、解码"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "摩尔斯"
+    },
+    {
+      "name": "mic_reason",
+      "value": "实时解码需要读取麦克风音频"
+    }
+  ]
+}

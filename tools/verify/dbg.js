@@ -1,0 +1,11 @@
+const fs=require('fs'),path=require('path');
+const {StreamDecoder}=require('./gen/StreamDecoder.js');
+const {wavBytesToAudio,resample}=require('./gen/Wav.js');
+const buf=fs.readFileSync(path.join(__dirname,'wav','clean_20wpm_48k.wav'));
+const ad=wavBytesToAudio(buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength));
+const x=resample(ad.samples,ad.sr,16000);
+const d=new StreamDecoder(16000);
+for(let i=0;i<x.length;i+=640) d.push(x.subarray(i,Math.min(i+640,x.length)));
+console.log('text:',JSON.stringify(d.getText().slice(0,30)));
+console.log('marks(dur|gap, ms):',d.traceLog.slice(0,20).join(' '));
+console.log('stats:',JSON.stringify(d.stats()));

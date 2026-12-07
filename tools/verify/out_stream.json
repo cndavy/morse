@@ -1,0 +1,127 @@
+{
+  "pass": 8,
+  "total": 11,
+  "rows": [
+    {
+      "case": "agc_snr5_20wpm",
+      "sec": "34.8",
+      "chars": 2,
+      "cer": "100.0%",
+      "wpm": "22.2",
+      "unit": "54.0",
+      "tone": "1100",
+      "verdict": "FAIL",
+      "text": "NE"
+    },
+    {
+      "case": "bandlimit_snr5_20wpm",
+      "sec": "34.8",
+      "chars": 1,
+      "cer": "100.0%",
+      "wpm": "22.2",
+      "unit": "54.0",
+      "tone": "1100",
+      "verdict": "FAIL",
+      "text": "N"
+    },
+    {
+      "case": "clean_12wpm_48k",
+      "sec": "58.0",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "12.2",
+      "unit": "98.7",
+      "tone": "650",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "clean_20wpm_48k",
+      "sec": "34.8",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "20.4",
+      "unit": "58.7",
+      "tone": "400",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "clean_20wpm_8k",
+      "sec": "34.8",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "20.6",
+      "unit": "58.1",
+      "tone": "650",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "clean_30wpm_48k",
+      "sec": "23.2",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "31.1",
+      "unit": "38.6",
+      "tone": "650",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "drift15_25wpm_48k",
+      "sec": "29.9",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "22.6",
+      "unit": "53.1",
+      "tone": "650",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "jitter20_20wpm_48k",
+      "sec": "35.3",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "19.5",
+      "unit": "61.5",
+      "tone": "800",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "snr0_20wpm_16k",
+      "sec": "34.8",
+      "chars": 57,
+      "cer": "49.1%",
+      "wpm": "20.0",
+      "unit": "60.0",
+      "tone": "500",
+      "verdict": "FAIL",
+      "text": "BE QUICK BROWN FOTA JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "snr10_20wpm_48k",
+      "sec": "34.8",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "20.4",
+      "unit": "58.8",
+      "tone": "500",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    },
+    {
+      "case": "snr5_20wpm_48k",
+      "sec": "34.8",
+      "chars": 54,
+      "cer": "0.0%",
+      "wpm": "20.2",
+      "unit": "59.4",
+      "tone": "500",
+      "verdict": "PASS",
+      "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY "
+    }
+  ]
+}
